@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build",
+  "outputDirectory": "public",
+  "functions": {
+    "api/index.js": { "includeFiles": "public/fonts/**", "maxDuration": 10, "memory": 1024 }
+  },
+  "rewrites": [
+    { "source": "/", "destination": "/api/index?path=/" },
+    { "source": "/g/:game/:code", "destination": "/api/index?path=/g/:game/:code" },
+    { "source": "/img/:game/:file", "destination": "/api/index?path=/img/:game/:file" },
+    { "source": "/img/home.png", "destination": "/api/index?path=/img/home.png" },
+    { "source": "/new/:game", "destination": "/api/index?path=/new/:game" },
+    { "source": "/oembed", "destination": "/api/index?path=/oembed" },
+    { "source": "/healthz", "destination": "/api/index?path=/healthz" }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "roost",
+  "main": "worker/index.js",
+  "compatibility_date": "2025-06-01",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+  "kv_namespaces": [
+    // Free Workers KV namespace "roost-previews" (stores the board preview cards players upload)
+    { "binding": "PREVIEWS", "id": "ee316276781947eaa59b0e77a311ba14" }
+  ],
+  "vars": {
+    // Optional: your final https origin if you add a custom domain. Empty = use the request's own hostname.
+    "PUBLIC_URL": ""
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "roost",
+  "version": "0.1.0",
+  "description": "Roost: turn-based mini-games that live in a link. Paste into Discord, Slack, iMessage and more.",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "build": "node build.js",
+    "start": "node build.js && node server/index.js",
+    "dev": "node build.js && PUBLIC_URL=http://localhost:3000 node server/index.js",
+    "test": "node test/engines.test.js",
+    "dev:worker": "node build.js && wrangler dev",
+    "deploy": "node build.js && wrangler deploy"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "wrangler": "^4.170.0"
+  }
+}
