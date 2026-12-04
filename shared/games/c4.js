@@ -40,6 +40,12 @@ export const c4 = {
     };
   },
 
+  /** Room-server entry point: a move is just the column number. */
+  apply(st, col) {
+    const next = c4.move(st, col);
+    return next ? { next } : null;
+  },
+
   /** Row a disc would land in for `col`, or -1. */
   landingRow(st, col) {
     for (let r = ROWS - 1; r >= 0; r--) if (st.d.b[r * COLS + col] === '0') return r;

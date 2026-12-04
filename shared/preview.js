@@ -1,22 +1,20 @@
-// Builds the 1200x630 link-preview card (an SVG that the server rasterizes to PNG).
-// It nests the real game renderer, so the card always shows the true board position.
-import { GAMES, GAME_LIST, createGame, status, esc } from './core.js';
+// 1200x630 link-preview cards, rasterized once at build time (build.js) to public/og/<game>.png.
+// Rooms share one permanent link, so previews are per game, not per position.
+import { GAME_LIST, createGame, esc } from './core.js';
 import { logo } from './brand.js';
 
 const FAM = `font-family="DejaVu Sans, Arial, sans-serif"`;
 const FONT = `${FAM} font-weight="700"`;
 
-function inner(svg) {
-  return svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
-}
+const inner = (svg) => svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
 function nested(game, st, x, y, w, h) {
   const [vw, vh] = game.viewBox;
   return `<svg x="${x}" y="${y}" width="${w}" height="${h}" viewBox="0 0 ${vw} ${vh}" preserveAspectRatio="xMidYMid meet">${inner(game.render(st))}</svg>`;
 }
 function wrap(text, max) {
-  const words = String(text).split(/\s+/), lines = [];
+  const lines = [];
   let cur = '';
-  for (const w of words) {
+  for (const w of String(text).split(/\s+/)) {
     if ((cur + ' ' + w).trim().length > max && cur) { lines.push(cur); cur = w; } else cur = (cur + ' ' + w).trim();
   }
   if (cur) lines.push(cur);
@@ -29,42 +27,31 @@ const bg = (glow) => `<defs>
 </defs>
 <rect width="1200" height="630" fill="url(#pv-bg)"/><rect width="1200" height="630" fill="url(#pv-glow)"/>`;
 
-export function previewSVG(st) {
-  const game = GAMES[st.g];
-  const s = status(st);
-  const accent = s.side != null ? game.sides[s.side].color : '#8e98c4';
-  const over = st.w !== undefined;
-  const head = wrap(s.text, 13);
-  const sub = wrap(s.sub || '', 24).slice(0, 3);
-  let y = 300;
-  let titleSvg = '';
-  head.forEach((line, i) => { titleSvg += `<text x="800" y="${y + i * 50}" font-size="44" fill="#fff" ${FONT}>${esc(line)}</text>`; });
-  y += head.length * 50 + 6;
-  let subSvg = '';
-  sub.forEach((line, i) => { subSvg += `<text x="800" y="${y + i * 30}" font-size="22" fill="#a4aed6" ${FAM} font-weight="400">${esc(line)}</text>`; });
-
+export function gameCardSVG(game) {
+  const st = createGame(game.id, ['a', 'b']);
+  const tag = wrap(game.tagline, 22).slice(0, 3);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-${bg(accent)}
+${bg(game.sides[0].color)}
 ${nested(game, st, 24, 20, 740, 590)}
 <g transform="translate(800 52)">${logo(44, 'pvl')}<text x="58" y="31" font-size="26" fill="#fff" ${FONT}>Roost</text></g>
-<text x="800" y="150" font-size="17" letter-spacing="2.5" fill="#7f89b8" ${FONT}>${esc(game.name.toUpperCase())}</text>
-<circle cx="812" cy="${210}" r="12" fill="${accent}"/><circle cx="812" cy="210" r="12" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2"/>
-<text x="838" y="217" font-size="19" fill="#c9d1f5" ${FAM} font-weight="400">${over ? 'Game over' : 'Up next'}</text>
-${titleSvg}
-${subSvg}
-<g transform="translate(800 540)">
-  <rect width="${over ? 250 : 292}" height="56" rx="28" fill="url(#pv-pill)"/>
-  <text x="${over ? 125 : 146}" y="36" text-anchor="middle" font-size="22" fill="#fff" ${FONT}>${over ? 'View result' : 'Tap to play your move'}</text>
+<text x="800" y="170" font-size="17" letter-spacing="2.5" fill="#7f89b8" ${FONT}>PLAY WITH A FRIEND</text>
+<text x="800" y="238" font-size="${game.name.length > 11 ? 46 : 56}" fill="#fff" ${FONT}>${esc(game.name)}</text>
+${tag.map((l, i) => `<text x="800" y="${288 + i * 32}" font-size="23" fill="#a4aed6" ${FAM} font-weight="400">${esc(l)}</text>`).join('')}
+<g transform="translate(800 500)">
+  <rect width="320" height="62" rx="31" fill="url(#pv-pill)"/>
+  <text x="160" y="40" text-anchor="middle" font-size="23" fill="#fff" ${FONT}>Tap to join the game</text>
 </g>
 </svg>`;
 }
 
 export function homePreviewSVG() {
-  const cards = GAME_LIST.map((g, i) => nested(g, createGame(g.id, 'x'), 40 + i * 385, 215, 370, 360)).join('\n');
+  const pick = GAME_LIST.slice(0, 3);
+  const cards = pick.map((g, i) => nested(g, createGame(g.id, ['x', 'y']), 40 + i * 385, 235, 370, 360)).join('\n');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
 ${bg('#7c9cff')}
 <g transform="translate(48 40)">${logo(60, 'hpl')}<text x="78" y="43" font-size="40" fill="#fff" ${FONT}>Roost</text></g>
-<text x="48" y="170" font-size="26" fill="#c9d1f5" ${FAM} font-weight="400">Mini games that live in a link. Paste one in any chat.</text>
+<text x="48" y="170" font-size="27" fill="#c9d1f5" ${FAM} font-weight="400">Play games with friends in any chat.</text>
+<text x="48" y="206" font-size="20" fill="#8590c0" ${FAM} font-weight="400">Chess · Connect 4 · Checkers · Reversi · 8-Ball Pool · Gomoku · Dots &amp; Boxes</text>
 ${cards}
 </svg>`;
 }

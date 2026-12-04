@@ -1,84 +1,55 @@
-// Core helpers shared by the server (preview images, meta tags) and the browser client.
-// Game state lives entirely inside the link: base64url(JSON). No database needed.
+// Core helpers shared by the Worker (rooms) and the browser client.
+//
+// Every game exposes the same small interface:
+//   id, name, tagline, sides[{name,color}], viewBox
+//   init()                      -> fresh game data `d`
+//   apply(st, mv, seat)         -> { next, ... } | null      (pure; the room server runs this, so cheating is impossible)
+//   status(st)                  -> { text, sub, side, kind }
+//   render(st, opts)            -> SVG string
+//   canAct?(st, seat)           -> default: it's `seat`'s turn and the game isn't over
+//   view?(st, seat)             -> what a given seat is allowed to see (hidden-information games)
+//
+// A game state is { g, i:[idSide0, idSide1], t: side to move, n: moves played, w: undefined|0|1|2 (2 = draw), d: game data }.
 
 import { c4 } from './games/c4.js';
 import { checkers } from './games/checkers.js';
 import { pool } from './games/pool.js';
+import { reversi } from './games/reversi.js';
+import { gomoku } from './games/gomoku.js';
+import { chess } from './games/chess.js';
+import { dots } from './games/dots.js';
 
-export const GAMES = { c4, checkers, pool };
-export const GAME_LIST = [c4, checkers, pool];
+export const GAME_LIST = [c4, chess, checkers, reversi, pool, gomoku, dots];
+export const GAMES = Object.fromEntries(GAME_LIST.map((g) => [g.id, g]));
 
-// ---------- codec ----------
-const toB64Url = (s) =>
-  btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const fromB64Url = (s) => {
-  const p = s.replace(/-/g, '+').replace(/_/g, '/');
-  return atob(p + '==='.slice((p.length + 3) % 4));
-};
-
-export function encodeState(st) {
-  const o = { g: st.g, i: st.i, t: st.t, n: st.n, d: st.d };
-  if (st.w !== undefined) o.w = st.w;
-  return toB64Url(JSON.stringify(o));
-}
-
-/** Returns a validated state or null. Never throws. */
-export function decodeState(code) {
-  try {
-    if (typeof code !== 'string' || code.length > 4000) return null;
-    const o = JSON.parse(fromB64Url(code));
-    const game = GAMES[o.g];
-    if (!game) return null;
-    if (!Array.isArray(o.i) || o.i.length !== 2) return null;
-    const ids = o.i.map((v) => (v == null ? null : String(v).slice(0, 16)));
-    if (o.t !== 0 && o.t !== 1) return null;
-    if (!Number.isInteger(o.n) || o.n < 0 || o.n > 100000) return null;
-    if (o.w !== undefined && ![0, 1, 2].includes(o.w)) return null;
-    if (!o.d || typeof o.d !== 'object' || !game.valid(o.d)) return null;
-    return { g: o.g, i: ids, t: o.t, n: o.n, w: o.w, d: o.d };
-  } catch {
-    return null;
-  }
-}
-
-// ---------- players / turns ----------
 export function newId() {
-  const a = new Uint8Array(5);
+  const a = new Uint8Array(6);
   (globalThis.crypto || {}).getRandomValues?.(a);
   let s = '';
   for (const b of a) s += (b % 36).toString(36);
-  return s || Math.random().toString(36).slice(2, 7);
+  return s.length === 6 ? s : Math.random().toString(36).slice(2, 8);
 }
 
-export function createGame(gameId, creatorId) {
-  const g = GAMES[gameId];
-  return { g: gameId, i: [creatorId, null], t: 0, n: 0, w: undefined, d: g.init() };
+export function createGame(gameId, ids = [null, null]) {
+  return { g: gameId, i: ids, t: 0, n: 0, w: undefined, d: GAMES[gameId].init() };
 }
 
-/** A viewer may move if it's their side's turn, or the side is unclaimed and they aren't the other player. */
-export function canMove(st, me) {
-  if (st.w !== undefined) return false;
-  const mine = st.i[st.t];
-  if (mine != null) return mine === me;
-  return st.i[1 - st.t] !== me;
+export function canAct(st, seat) {
+  if (seat !== 0 && seat !== 1) return false;
+  const game = GAMES[st.g];
+  if (game.canAct) return game.canAct(st, seat);
+  return st.w === undefined && st.t === seat;
 }
 
-/** Which side this viewer plays (0/1). Spectators see side 0's view. */
-export function mySide(st, me) {
-  if (st.i[0] === me) return 0;
-  if (st.i[1] === me) return 1;
-  return canMove(st, me) ? st.t : 0;
-}
-
-/** Stamp the mover's identity onto the side that just played. */
-export function claim(st, side, me) {
-  const i = st.i.slice();
-  if (i[side] == null) i[side] = me;
-  return { ...st, i };
+export function view(st, seat) {
+  const game = GAMES[st.g];
+  return game.view ? game.view(st, seat) : st;
 }
 
 export function status(st) {
-  return GAMES[st.g].status(st);
+  const s = GAMES[st.g].status(st);
+  if (st.r === 'resign' && st.w !== undefined && st.w !== 2) return { ...s, sub: 'The other player resigned.' };
+  return s;
 }
 
 export { esc, shade } from './core-util.js';

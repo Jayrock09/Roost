@@ -1,66 +1,85 @@
-// Cloudflare Worker (free plan friendly). Every request here does only light CPU work:
-//   - game-link pages: tiny HTML with embed meta tags
-//   - preview images: read from Workers KV (the PLAYER'S browser draws and uploads them, see client/preview-upload.js)
-//   - everything else: static files from ./public
-import { handle } from '../shared/app.js';
-import { decodeState } from '../shared/core.js';
+// Cloudflare Worker: static files + live game rooms.
+//   POST /api/rooms          create a room -> { code }
+//   GET  /ws/:code           WebSocket into that room's Durable Object
+//   GET  /r/:code            the page people open from a shared link (with link-preview tags)
+//   GET  /img/card/:game.png static preview card
+import { GAMES } from '../shared/core.js';
+import { homeHtml, roomHtml } from '../shared/app.js';
 
-const TTL = 60 * 60 * 24 * 14;          // previews expire after 14 days (keeps KV well under the 1 GB free cap)
-const MAX_BYTES = 450_000;
-const JPEG_MAGIC = [0xff, 0xd8, 0xff];
+export { Room } from './room-do.js';
 
-async function keyFor(game, code) {
-  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${game}/${code}`));
-  return 'p:' + [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
+const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';        // no 0/O/1/I/L: easy to read aloud
+const makeCode = () => {
+  const a = new Uint8Array(6);
+  crypto.getRandomValues(a);
+  return [...a].map((v) => ALPHABET[v % ALPHABET.length]).join('');
+};
+const CODE_RE = /^[A-Z0-9]{6}$/;
 
 const text = (body, status = 200) => new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+const html = (body, status = 200) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' } });
+const roomStub = (env, code) => env.ROOMS.get(env.ROOMS.idFromName(code));
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const base = (env.PUBLIC_URL || url.origin).replace(/\/$/, '');
+    const path = url.pathname;
     let m;
 
-    // ---- upload a preview card (write-once per position) ----
-    if ((m = /^\/api\/preview\/([^/]+)\/([^/]+)$/.exec(url.pathname))) {
-      if (request.method !== 'PUT') return text('Method not allowed', 405);
+    if (path === '/api/rooms') {
+      if (request.method !== 'POST') return text('Method not allowed', 405);
       const origin = request.headers.get('origin');
       if (origin && new URL(origin).host !== url.host) return text('Forbidden', 403);
-      const st = decodeState(m[2]);
-      if (!st || st.g !== m[1]) return text('Bad game link', 400);
-      if (Number(request.headers.get('content-length') || 0) > MAX_BYTES) return text('Too large', 413);
-      const buf = await request.arrayBuffer();
-      if (buf.byteLength < 100 || buf.byteLength > MAX_BYTES) return text('Bad size', 413);
-      const head = new Uint8Array(buf, 0, 3);
-      if (!JPEG_MAGIC.every((v, i) => head[i] === v)) return text('JPEG only', 415);
-      const key = await keyFor(m[1], m[2]);
-      if (await env.PREVIEWS.get(key, { type: 'stream' })) return text('exists', 200);   // first upload wins
-      await env.PREVIEWS.put(key, buf, { expirationTtl: TTL });
-      return text('stored', 201);
+      let body;
+      try { body = await request.json(); } catch { return text('Bad request', 400); }
+      if (!body || !GAMES[body.game]) return text('Unknown game', 400);
+      for (let tries = 0; tries < 5; tries++) {
+        const code = makeCode();
+        try {
+          const res = await roomStub(env, code).fetch('https://room/init', { method: 'POST', body: JSON.stringify({ code, game: body.game }) });
+          if (res.status === 201) return json({ code });
+        } catch (e) {
+          // Free-plan daily limits make Durable Object calls fail instead of billing.
+          return json({ error: 'busy' }, 503);
+        }
+      }
+      return json({ error: 'busy' }, 503);
+    }
+
+    if ((m = /^\/ws\/([A-Za-z0-9]{6})$/.exec(path))) {
+      if (request.headers.get('Upgrade') !== 'websocket') return text('Expected WebSocket', 426);
+      const origin = request.headers.get('origin');
+      if (origin && new URL(origin).host !== url.host) return text('Forbidden', 403);
+      return roomStub(env, m[1].toUpperCase()).fetch(request);
     }
 
     if (request.method !== 'GET' && request.method !== 'HEAD') return text('Method not allowed', 405);
 
-    // ---- preview image: stored card, or a generic one if nobody uploaded it ----
-    if (url.pathname === '/img/home.png') return env.ASSETS.fetch(new Request(`${url.origin}/og-home.png`));
-    if ((m = /^\/img\/([^/]+)\/(.+)\.(?:jpg|png)$/.exec(url.pathname))) {
-      const st = decodeState(m[2]);
-      if (!st || st.g !== m[1]) return text('Not found', 404);
-      const hit = await env.PREVIEWS.get(await keyFor(m[1], m[2]), { type: 'arrayBuffer', cacheTtl: 3600 });
-      if (hit) return new Response(hit, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable' } });
-      const fb = await env.ASSETS.fetch(new Request(`${url.origin}/og-home.png`));
-      return new Response(fb.body, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=60' } });
+    if ((m = /^\/r\/([A-Za-z0-9]{6})\/?$/.exec(path))) {
+      const code = m[1].toUpperCase();
+      let res;
+      try { res = await roomStub(env, code).fetch('https://room/status'); } catch { res = null; }
+      if (res && res.ok) return html(roomHtml(base, code, await res.json()));
+      return html(homeHtml(base), 404);                      // unknown or expired room: the app shows a friendly message
     }
 
-    const r = await handle({ path: url.pathname, search: url.search.slice(1), base, clientPreviews: true, renderPng: () => { throw new Error('unreachable'); } });
-    if (r) {
-      if (r.redirect) return Response.redirect(`${url.origin}${r.redirect}`, 302);
-      return new Response(r.body, { status: r.status, headers: { 'content-type': r.type, 'cache-control': r.cache } });
+    if ((m = /^\/img\/card\/([a-z0-9]+)\.png$/.exec(path))) {
+      if (!GAMES[m[1]]) return text('Not found', 404);
+      const r = await env.ASSETS.fetch(new Request(`${url.origin}/og/${m[1]}.png`));
+      return new Response(r.body, { status: r.status, headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' } });
     }
+    if (path === '/img/home.png') {
+      const r = await env.ASSETS.fetch(new Request(`${url.origin}/og-home.png`));
+      return new Response(r.body, { status: r.status, headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' } });
+    }
+
+    if (path === '/healthz') return json({ ok: true });
+    if (path === '/' || /^\/(local|new)\/[a-z0-9]+\/?$/.test(path)) return html(homeHtml(base));
+
     const asset = await env.ASSETS.fetch(request);
     if (asset.status !== 404) return asset;
-    const home = await handle({ path: '/', base, clientPreviews: true, renderPng: () => null });
-    return new Response(home.body, { status: 404, headers: { 'content-type': home.type } });
+    return html(homeHtml(base), 404);
   },
 };

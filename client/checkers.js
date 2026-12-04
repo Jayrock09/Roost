@@ -3,7 +3,7 @@ import { checkers as game, CK_GEOM as G } from '../shared/games/checkers.js';
 import { sfx } from './audio.js';
 
 export function checkersController({ host, onMove, hint }) {
-  let state, interactive = false, flip = false, busy = false, selected = null, moves = [];
+  let state, interactive = false, flip = false, busy = false, selected = null, moves = [], gen = 0;
 
   const center = (i) => {
     let r = i >> 3, c = i & 7;
@@ -34,47 +34,62 @@ export function checkersController({ host, onMove, hint }) {
     selected = null; paint();
   }
 
+  async function slide(m) {
+    host.innerHTML = game.render(state, { flip, interactive: false });   // clean board, no markers
+    const svg = host.querySelector('svg');
+    const el = svg.querySelector(`#ck-p${m.path[0]}`);
+    if (!el?.animate) return;
+    svg.appendChild(el);                                               // lift above the other pieces
+    const pts = m.path.map(center);
+    let from = pts[0];
+    for (let i = 1; i < pts.length; i++) {
+      const to = pts[i];
+      const a = el.animate([
+        { transform: `translate(${from[0]}px, ${from[1]}px) scale(1)` },
+        { transform: `translate(${(from[0] + to[0]) / 2}px, ${(from[1] + to[1]) / 2 - 8}px) scale(1.12)`, offset: 0.5 },
+        { transform: `translate(${to[0]}px, ${to[1]}px) scale(1)` },
+      ], { duration: m.caps.length ? 280 : 240, easing: 'ease-in-out', fill: 'forwards' });
+      if (m.caps.length) {
+        const cap = svg.querySelector(`#ck-p${m.caps[i - 1]}`);
+        cap?.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: 220, delay: 140, fill: 'forwards' });
+        setTimeout(() => sfx.jump(i), 200);
+      } else sfx.slide();
+      await a.finished.catch(() => {});
+      from = to;
+    }
+    sfx.land();
+  }
+
   async function play(m) {
     const next = game.move(state, m.path);
     if (!next) return;
     busy = true;
     const prev = state;
     selected = null;
-    host.innerHTML = game.render(state, { flip, interactive: false });   // clean board, no markers
-    const svg = host.querySelector('svg');
-    const el = svg.querySelector(`#ck-p${m.path[0]}`);
-    if (el?.animate) {
-      svg.appendChild(el);                                               // lift above the other pieces
-      const pts = m.path.map(center);
-      let from = pts[0];
-      for (let i = 1; i < pts.length; i++) {
-        const to = pts[i];
-        const a = el.animate([
-          { transform: `translate(${from[0]}px, ${from[1]}px) scale(1)` },
-          { transform: `translate(${(from[0] + to[0]) / 2}px, ${(from[1] + to[1]) / 2 - 8}px) scale(1.12)`, offset: 0.5 },
-          { transform: `translate(${to[0]}px, ${to[1]}px) scale(1)` },
-        ], { duration: m.caps.length ? 280 : 240, easing: 'ease-in-out', fill: 'forwards' });
-        if (m.caps.length) {
-          const cap = svg.querySelector(`#ck-p${m.caps[i - 1]}`);
-          cap?.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: 220, delay: 140, fill: 'forwards' });
-          setTimeout(() => sfx.jump(i), 200);
-        } else sfx.slide();
-        await a.finished.catch(() => {});
-        from = to;
-      }
-      sfx.land();
-    }
+    await slide(m);
     busy = false;
     state = next;
     moves = [];
     if (next.w !== undefined && next.w !== 2) sfx.win();
-    onMove(next, prev);
+    onMove(next, prev, m.path);
   }
 
   return {
     set(st, opts = {}) {
+      gen++;
       state = st; interactive = !!opts.interactive; flip = !!opts.flip; busy = false; selected = null;
       moves = interactive ? game.legalMoves(st) : [];
+      paint();
+    },
+    async replay(prev, path, next, opts = {}) {
+      const g = ++gen;
+      flip = !!opts.flip; state = prev; interactive = false; busy = true; selected = null; moves = [];
+      const m = game.legalMoves(prev).find((x) => x.path.length === path.length && x.path.every((v, i) => v === path[i]));
+      if (m) await slide(m);
+      if (g !== gen) return;
+      if (next.w !== undefined && next.w !== 2) sfx.win();
+      state = next; interactive = !!opts.interactive; busy = false;
+      moves = interactive ? game.legalMoves(next) : [];
       paint();
     },
     destroy() { host.innerHTML = ''; },

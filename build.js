@@ -9,11 +9,15 @@ fs.mkdirSync('public', { recursive: true });
 fs.copyFileSync('client/style.css', 'public/style.css');
 fs.writeFileSync('public/icon.svg', logo(256, 'ic'));
 {
-  // generic card used for the site itself and as a fallback when a position has no uploaded preview
-  const { homePreviewSVG } = await import('./shared/preview.js');
+  // Link-preview cards: one for the site, one per game (rooms share one permanent link, so previews are per game).
+  const { homePreviewSVG, gameCardSVG } = await import('./shared/preview.js');
+  const { GAME_LIST } = await import('./shared/core.js');
   const { Resvg: R } = await import('@resvg/resvg-js');
-  fs.writeFileSync('public/og-home.png', new R(homePreviewSVG(), { fitTo: { mode: 'width', value: 1200 },
-    font: { fontFiles: ['public/fonts/DejaVuSans-Bold.ttf'], loadSystemFonts: false, defaultFontFamily: 'DejaVu Sans' } }).render().asPng());
+  const render = (svg) => new R(svg, { fitTo: { mode: 'width', value: 1200 },
+    font: { fontFiles: ['public/fonts/DejaVuSans-Bold.ttf'], loadSystemFonts: false, defaultFontFamily: 'DejaVu Sans' } }).render().asPng();
+  fs.writeFileSync('public/og-home.png', render(homePreviewSVG()));
+  fs.mkdirSync('public/og', { recursive: true });
+  for (const g of GAME_LIST) fs.writeFileSync(`public/og/${g.id}.png`, render(gameCardSVG(g)));
 }
 const { Resvg } = await import('@resvg/resvg-js');
 fs.writeFileSync('public/icon.png', new Resvg(logo(180, 'ic'), { fitTo: { mode: 'width', value: 180 } }).render().asPng());

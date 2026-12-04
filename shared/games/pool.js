@@ -285,6 +285,15 @@ export const pool = {
     return { result, next: adjudicate({ ...st, d: { ...st.d, p: packPos(pos) } }, result) };
   },
 
+  /** Room-server entry point: mv = { shot: { a, pw }, cue?: [x, y] }. The server re-simulates the shot itself. */
+  apply(st, mv) {
+    const ok = (v) => typeof v === 'number' && Number.isFinite(v);
+    if (!mv || !mv.shot || !ok(mv.shot.a) || !ok(mv.shot.pw) || mv.shot.pw < 0 || mv.shot.pw > 1) return null;
+    if (mv.cue != null && !(Array.isArray(mv.cue) && mv.cue.length === 2 && mv.cue.every(ok))) return null;
+    const res = pool.shoot(st, { a: mv.shot.a, pw: mv.shot.pw }, mv.cue || undefined);
+    return res ? { next: res.next } : null;
+  },
+
   status(st) {
     const s = pool.sides;
     if (st.w !== undefined) {

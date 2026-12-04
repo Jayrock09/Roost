@@ -99,6 +99,13 @@ export const checkers = {
     return nextState;
   },
 
+  /** Room-server entry point: a move is the square path (array of ints). */
+  apply(st, path) {
+    if (!Array.isArray(path) || path.length < 2 || path.length > 13 || !path.every(Number.isInteger)) return null;
+    const next = checkers.move(st, path);
+    return next ? { next } : null;
+  },
+
   status(st) {
     if (st.w === 2) return { text: 'Draw game', kind: 'draw', sub: 'Too many quiet moves.' };
     if (st.w !== undefined) return { text: `${checkers.sides[st.w].name} wins!`, kind: 'win', side: st.w, sub: 'No moves left for the opponent.' };

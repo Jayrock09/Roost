@@ -1,80 +1,66 @@
 # Roost
 
-Turn-based mini-games that live in a link. Make a move, tap Send, paste the link in any chat. It unfurls into the live board (Discord, Slack, iMessage, WhatsApp, ...) and your friend taps it to play their turn. No accounts and no database for game state: the whole position is inside the URL.
+Play games with friends in any chat. Pick a game, send **one link**, and play live. No app, no account.
 
-Games: **Connect 4**, **Checkers**, **8-Ball Pool** (real physics, shaded 2D art).
+Games: Chess, Connect 4, Checkers, Reversi, 8-Ball Pool, Gomoku, Dots & Boxes. Every game has shaded 2D art, sound effects, animated moves and a phone-first layout. Pass & play on one device works too.
 
-## Deploy for free: GitHub + Cloudflare Workers
+## How it works
 
-Everything below fits Cloudflare's free plan. Nothing here needs a card or a paid plan.
+- **One link per game.** "Play a friend" creates a room at `/r/ABC123`. Both players keep using that same link for the whole game. Moves appear on the other screen instantly over a WebSocket.
+- **Anyone can join.** The first two people to open the link become the players; everyone after that watches live.
+- **The server is the referee.** Each room is a Cloudflare Durable Object that runs the same game engine as the browser and rejects illegal moves, so nobody can cheat or skip a turn.
+- **Link previews.** Pasting the link into Discord, Slack, iMessage and similar apps shows a game card plus a line like "Sparrow 94 invited you to play Chess".
+- **Identity.** A random id and a bird name are stored in each browser (tap your name to change it). There are no accounts. If someone clears their browser data, they come back as a spectator.
+- **Rooms live for two weeks** after the last move, then delete themselves.
 
-1. **Put the project on GitHub.** Create a new repository and push this folder (or use "Add file > Upload files" in the GitHub web UI). `node_modules` is ignored.
-2. **Connect it to Cloudflare.** In the Cloudflare dashboard go to Workers & Pages, create a new Worker, and choose "Import a repository" (Workers Builds). Pick your repo and use:
-   - Build command: `npm run build`
-   - Deploy command: `npx wrangler deploy`
-   - The Worker name must stay `roost`, matching `wrangler.jsonc`. (Menu names in the dashboard change now and then; look for the Git/repository import option.)
-3. **KV storage.** `wrangler.jsonc` points at a free Workers KV namespace called `roost-previews`. If you deploy to a different Cloudflare account, create a KV namespace with that name (dashboard: Storage & Databases, KV) and replace the `id` in `wrangler.jsonc`.
-4. **Open it.** Your site is at `https://roost.<your-subdomain>.workers.dev`. Check `/healthz`. From then on, every push to GitHub redeploys it.
+Two tabs in the **same browser** count as the same player. To test alone, use a private window or a second device.
 
-Optional: add a custom domain in Cloudflare and set `PUBLIC_URL` in `wrangler.jsonc` to it.
+## Free hosting (Cloudflare Workers + GitHub, no credit card)
 
-### How previews work on the free plan
+1. Push this repo to GitHub.
+2. Cloudflare dashboard → **Workers & Pages → Create → Import a repository** → pick the repo.
+3. Build command `npm run build`, deploy command `npx wrangler deploy`, Worker name `roost`.
+4. Open the Worker's **Settings → Domains & Routes** and make sure the `workers.dev` URL is enabled.
 
-Cloudflare's free Workers plan allows about 10 ms of CPU per request, and drawing a board image takes 100-500 ms. So the server never draws images. When you make a move, **your browser draws the preview card** (the same SVG renderer as the game) and uploads it as a small JPEG to KV. The Worker just serves it back. If no image was uploaded for a position, the link still works and shows a generic Roost card.
+Every push to `main` redeploys. The first deploy creates the `Room` Durable Object (SQLite-backed, which is the kind available on the free plan) from `wrangler.jsonc`.
 
-Free-plan limits to know (from Cloudflare's docs): 100,000 Worker requests per day, 1,000 KV writes per day (one per move sent), 1 GB KV storage. Previews expire after 14 days. Anyone can upload a preview for a valid position, but uploads are write-once and PNG/JPEG-checked, so the first one (yours, made before you share the link) wins. Someone spamming valid positions could use up the daily write limit; that only affects new previews.
+### Free-plan limits
 
-## What people see when you paste a link
+- Durable Objects on the Free plan: 100,000 requests per day, with WebSocket messages counted at a 20:1 ratio. A normal game uses a few dozen. If a daily limit is exceeded, operations **fail instead of billing** and reset at 00:00 UTC.
+- Workers: 100,000 requests per day.
+- Anyone can create rooms, so a bot could burn the daily quota. That only makes new games fail until the reset; it can't cost money.
 
-| Where | What |
-| --- | --- |
-| Discord | Component embed (board, status, "Play your move" button), with standard link-preview tags as fallback |
-| Slack | Large image unfurl of the exact board |
-| iMessage, WhatsApp, Telegram, Messenger, X | The board as the rich link preview |
-| On tap | The full interactive game in the browser |
-
-These platforms won't play an iframe inside the message (Discord plays only direct video files, Slack only allowlisted providers), so a tap-to-open card is what works everywhere. The Discord component embed follows Discord's docs but hasn't been tested in a real server yet.
-
-## Turns without accounts
-
-Each browser gets a random id. The creator is side 1. Whoever opens the link next claims side 2. A player who just moved can't move again from the same link. In a group chat, anyone can take the open seat.
-
-Because state lives in the link, two people could branch from the same old link. A linear history would need a small game store.
-
-## Run locally
+## Local development
 
 ```bash
 npm install
-npm run dev          # Node server on http://localhost:3000 (draws previews server-side)
-npm run dev:worker   # the Cloudflare Worker locally via wrangler (browser-drawn previews)
-npm test             # engine and rules tests
+npm run dev        # builds, then runs the Worker + Durable Object locally on http://localhost:8787
+npm test           # engine, chess perft and room tests
+node build.js --standalone   # also writes dist/roost-standalone.html (offline pass & play only)
 ```
 
-Other hosts: `server/index.js` is a plain Node server (any Node 20+ host) and `api/index.js` + `vercel.json` deploy to Vercel. Both draw previews on the server, so they don't need the browser upload.
-
-`npm run build -- --standalone` writes `dist/roost-standalone.html`, a single offline pass-and-play file.
+Browser tests (Playwright, needs `npm run dev` running): `python3 test/rooms.py`. Board art snapshots: `node test/render-games.mjs`.
 
 ## Layout
 
 ```
-shared/    engines, SVG renderers, link codec, request handler (used everywhere)
-  games/   c4.js, checkers.js, pool.js
-worker/    Cloudflare Worker (free plan): pages, KV preview storage
-server/    Node server alternative     api/  Vercel alternative
-client/    UI, input, animation, sound, browser-side preview drawing
-test/      rule tests, preview renderer, Playwright smoke tests
+shared/         game engines + SVG renderers (run in the browser AND in the Durable Object)
+  core.js         game registry and the common game interface
+  room.js         pure room logic: seating, turns, rematch, resign (unit-tested)
+  games/          c4, chess, checkers, reversi, pool, gomoku, dots
+worker/         index.js (routes, static files) and room-do.js (the Durable Object)
+client/         router, room screen, one controller per game, sounds, CSS
+build.js        bundles the client and renders link-preview cards to public/og/
 ```
 
 ## Adding a game
 
-Export an object with `id, name, tagline, sides, viewBox, init, valid, status, render` (see `shared/games/c4.js`), register it in `shared/core.js`, and write a small controller in `client/`.
+Add `shared/games/<id>.js` exporting `{ id, name, tagline, sides, viewBox, init, apply, status, render }` (see `core.js` for the contract), a controller in `client/<id>.js` with `set` / `replay`, and register both in `shared/core.js` and `client/main.js`.
 
-## Next steps
+## Ideas for next
 
-- Discord Activity (Embedded App SDK) for real in-voice-channel play, reusing the same engines and renderers.
-- More games: chess, Gomoku, Battleship, Dots and Boxes, mini golf, darts.
-- Pool: spin, called pockets, replay of the opponent's last shot.
+Battleship (needs hidden state; the engine contract already has `view(st, seat)` for it), a Discord Activity wrapper, move history/undo requests, spin and replays for pool.
 
 ## Licenses
 
-DejaVu Sans Bold (`public/fonts/`, plus a subset embedded in `client/fontdata.js`) is used under the DejaVu/Bitstream Vera license, which allows redistribution.
+Code: MIT. Bundled DejaVu Sans Bold (used only to render link-preview cards at build time) is under the Bitstream Vera / DejaVu license.

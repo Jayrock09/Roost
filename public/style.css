@@ -70,3 +70,26 @@ a { color: inherit; text-decoration: none; }
 .err h2 { color: var(--text); }
 @media (max-width: 480px) { .how { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* live rooms: player strip + invite banner */
+.players { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 2px; }
+.pl { display: flex; align-items: center; gap: 9px; padding: 9px 11px; border-radius: 14px; background: rgba(255,255,255,.04); border: 1px solid var(--line); min-width: 0; position: relative; transition: background .2s, border-color .2s, box-shadow .2s; }
+.pl.turn { background: rgba(124,156,255,.13); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset, 0 6px 20px rgba(106,99,245,.25); }
+.pl.me { cursor: pointer; }
+.pl.empty { opacity: .65; border-style: dashed; }
+.pl .pd { width: 14px; height: 14px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px rgba(255,255,255,.14); flex: none; }
+.pl .pn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; font-weight: 700; font-size: 14px; }
+.pl .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl .pn small { flex: none; font-weight: 800; font-size: 10px; letter-spacing: .6px; text-transform: uppercase; color: var(--accent); }
+.pl .sc { font-weight: 800; font-size: 15px; color: var(--muted); flex: none; margin-right: 8px; }
+.pl .on { position: absolute; top: 7px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: #566086; }
+.pl .on.up { background: var(--good); box-shadow: 0 0 8px var(--good); }
+.pl .sc + .on { }
+.invite { display: flex; align-items: center; gap: 12px; margin: 8px 0 0; padding: 11px 12px 11px 14px; border-radius: 14px; background: linear-gradient(90deg, rgba(124,156,255,.18), rgba(106,99,245,.12)); border: 1px solid rgba(124,156,255,.4); }
+.invite[hidden] { display: none; }
+.invite div { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); line-height: 1.3; }
+.invite b { display: block; color: var(--text); font-size: 14.5px; }
+.invite .btn { flex: none; }
+.pulse { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+.actions .row .btn.small { flex: 0 1 auto; padding: 9px 16px; }

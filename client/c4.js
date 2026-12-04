@@ -3,7 +3,7 @@ import { c4 as game, C4_GEOM as G } from '../shared/games/c4.js';
 import { sfx } from './audio.js';
 
 export function c4Controller({ host, onMove }) {
-  let state, interactive = false, busy = false;
+  let state, interactive = false, busy = false, gen = 0;
 
   function paint() {
     host.innerHTML = game.render(state, { interactive });
@@ -32,13 +32,9 @@ export function c4Controller({ host, onMove }) {
     return c >= 0 && c < G.COLS ? c : -1;
   }
 
-  async function play(col) {
-    const next = game.move(state, col);
-    if (!next) { sfx.slide(); return; }
-    busy = true;
+  // Draws the finished position and animates just the new disc falling in from above the board.
+  async function drop(next, col) {
     const [, row] = next.d.lm;
-    const prev = state;
-    // render the finished position, then animate just the new disc falling in from above the board
     host.innerHTML = game.render({ ...next, d: { ...next.d } }, { interactive: false });
     const el = host.querySelector(`#c4-d${row * G.COLS + col}`);
     const x = G.cx(col), y = G.cy(row), from = y + 90;
@@ -56,14 +52,31 @@ export function c4Controller({ host, onMove }) {
       setTimeout(sfx.land, anim.effect.getTiming().duration * 0.6);
       await anim.finished.catch(() => {});
     }
+    if (next.w !== undefined && next.w !== 2) sfx.win();
+  }
+
+  async function play(col) {
+    const next = game.move(state, col);
+    if (!next) { sfx.slide(); return; }
+    busy = true;
+    const prev = state;
+    await drop(next, col);
     busy = false;
     state = next;
-    if (next.w !== undefined && next.w !== 2) sfx.win();
-    onMove(next, prev);
+    onMove(next, prev, col);
   }
 
   return {
-    set(st, opts = {}) { state = st; interactive = !!opts.interactive; busy = false; paint(); },
+    set(st, opts = {}) { gen++; state = st; interactive = !!opts.interactive; busy = false; paint(); },
+    /** Show someone else's move arriving: animate it, then settle on the authoritative position. */
+    async replay(prev, col, next, opts = {}) {
+      const g = ++gen;
+      state = prev; interactive = false; busy = true;
+      const done = game.move(prev, col);
+      if (done) await drop(next, col);
+      if (g !== gen) return;
+      state = next; interactive = !!opts.interactive; busy = false; paint();
+    },
     destroy() { host.innerHTML = ''; },
   };
 }

@@ -8,7 +8,7 @@ import { sfx, unlock } from './audio.js';
 const MAX_PULL = 300;      // table units of pull for 100% power
 
 export function poolController({ host, onMove, hint }) {
-  let state, interactive = false, busy = false, portrait = false;
+  let state, interactive = false, busy = false, portrait = false, gen = 0;
   let svg, hit, balls = [], shadows = [], aimG;
   let pos = [], placed = null;                    // placed: ball-in-hand position chosen by the shooter
   let drag = null;                                // { mode: 'aim' | 'place' }
@@ -132,12 +132,14 @@ export function poolController({ host, onMove, hint }) {
     if (!res) { busy = false; hint?.('That cue ball position is not allowed.'); return; }
     const { result, next } = res;
     const prev = state;
+    const mv = { shot: { a: aim.a, pw: aim.pw } };
+    if (state.d.bih && shotCue) mv.cue = shotCue;
     sfx.clack(0.4 + aim.pw * 0.6);
     await playFrames(result);
     state = next; placed = null;
     if (next.w !== undefined) sfx.win();
     busy = false;
-    onMove(next, prev, result);
+    onMove(next, prev, mv);
   }
 
   function playFrames(result) {
@@ -172,7 +174,20 @@ export function poolController({ host, onMove, hint }) {
   window.addEventListener('resize', onResize);
 
   return {
-    set(st, opts = {}) { state = st; interactive = !!opts.interactive; busy = false; drag = null; placed = null; paint(); },
+    set(st, opts = {}) { gen++; state = st; interactive = !!opts.interactive; busy = false; drag = null; placed = null; paint(); },
+    async replay(prev, mv, next, opts = {}) {
+      const g = ++gen;
+      state = prev; interactive = false; busy = true; drag = null; placed = null; paint();
+      const res = game.shoot(prev, mv.shot, mv.cue);
+      if (res) {
+        if (mv.cue) setBall(0, mv.cue[0], mv.cue[1]);
+        sfx.clack(0.4 + mv.shot.pw * 0.6);
+        await playFrames(res.result);
+      }
+      if (g !== gen) return;
+      if (next.w !== undefined) sfx.win();
+      state = next; interactive = !!opts.interactive; busy = false; paint();
+    },
     destroy() { window.removeEventListener('resize', onResize); host.innerHTML = ''; host.classList.remove('portrait'); },
     isWide: true,
   };
